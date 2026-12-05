@@ -23,8 +23,8 @@ export default function MovieForm() {
                 body: JSON.stringify({ movie }),
             });
 
-            // Saved, or a movie was already set: onboarding is done.
-            if (response.ok || response.status === 409) {
+            // Saved: onboarding is done.
+            if (response.ok) {
                 router.replace("/dashboard");
                 return;
             }
@@ -35,6 +35,13 @@ export default function MovieForm() {
             }
 
             const body = await response.json().catch(() => null);
+
+            // A movie was already set (e.g. from another tab), so onboarding is done.
+            if (response.status === 409 && body?.error?.code === "MOVIE_ALREADY_SET") {
+                router.replace("/dashboard");
+                return;
+            }
+
             setError(
                 body?.error?.message ??
                     "Something went wrong. Please try again.",
