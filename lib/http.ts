@@ -22,3 +22,10 @@ export function isSameOrigin(request: Request): boolean {
     const origin = request.headers.get("origin");
     return origin !== null && origin === new URL(request.url).origin;
 }
+
+// True only if the media type is exactly application/json.
+export function isJsonContentType(request: Request): boolean {
+    const contentType = request.headers.get("content-type") ?? "";
+    const mediaType = contentType.split(";")[0].trim().toLowerCase();
+    return mediaType === "application/json";
+}

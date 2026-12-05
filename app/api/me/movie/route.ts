@@ -1,5 +1,5 @@
 import { auth } from "@/auth";
-import { isSameOrigin, jsonError, jsonOk } from "@/lib/http";
+import { isJsonContentType, isSameOrigin, jsonError, jsonOk } from "@/lib/http";
 import { validateMovieTitle } from "@/lib/validation";
 import { setFavoriteMovieOnce } from "@/services/userService";
 
@@ -12,40 +12,47 @@ export async function PUT(request: Request) {
         );
     }
 
-    const session = await auth();
-    if (!session) {
-        return jsonError(401, "UNAUTHORIZED", "Please sign in to continue.");
-    }
-
-    if (!request.headers.get("content-type")?.includes("application/json")) {
-        return jsonError(
-            400,
-            "INVALID_CONTENT_TYPE",
-            "Request body must be JSON.",
-        );
-    }
-
-    let body: unknown;
     try {
-        body = await request.json();
-    } catch {
-        return jsonError(
-            400,
-            "INVALID_JSON",
-            "Request body must be valid JSON.",
-        );
-    }
+        const session = await auth();
+        if (!session) {
+            return jsonError(
+                401,
+                "UNAUTHORIZED",
+                "Please sign in to continue.",
+            );
+        }
 
-    const movie = typeof body === "object" && body !== null && "movie" in body
-        ? body.movie
-        : undefined;
+        if (
+            !isJsonContentType(request)
+        ) {
+            return jsonError(
+                400,
+                "INVALID_CONTENT_TYPE",
+                "Request body must be JSON.",
+            );
+        }
 
-    const result = validateMovieTitle(movie);
-    if (!result.ok) {
-        return jsonError(400, "INVALID_MOVIE_TITLE", result.message);
-    }
+        let body: unknown;
+        try {
+            body = await request.json();
+        } catch {
+            return jsonError(
+                400,
+                "INVALID_JSON",
+                "Request body must be valid JSON.",
+            );
+        }
 
-    try {
+        const movie =
+            typeof body === "object" && body !== null && "movie" in body
+                ? body.movie
+                : undefined;
+
+        const result = validateMovieTitle(movie);
+        if (!result.ok) {
+            return jsonError(400, "INVALID_MOVIE_TITLE", result.message);
+        }
+
         const setResult = await setFavoriteMovieOnce(
             session.user.id,
             result.value,
