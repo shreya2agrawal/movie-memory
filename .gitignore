@@ -40,3 +40,12 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 !.env.example
+
+/app/generated/prisma
+
+# AI tool skill files installed by prisma init
+.claude/
+.windsurf/
+.agents/
+skills-lock.json
+/app/generated/prisma
