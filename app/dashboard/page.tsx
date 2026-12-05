@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { auth, signOut } from "@/auth";
 import Avatar from "@/components/Avatar";
 import { getFavoriteMovie } from "@/services/userService";
+import MovieFact from "@/components/MovieFact";
 
 export default async function DashboardPage() {
     const session = await auth();
@@ -37,6 +38,8 @@ export default async function DashboardPage() {
                     <p className="text-sm font-medium text-zinc-500">Favorite movie</p>
                     <p className="mt-1 text-lg font-semibold text-zinc-900">{favoriteMovie}</p>
                 </div>
+
+                <MovieFact />
 
                 <form
                     className="mt-8"
