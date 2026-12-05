@@ -43,6 +43,8 @@ next-env.d.ts
 
 /app/generated/prisma
 
+/DECISIONS.md
+
 # AI tool skill files installed by prisma init
 .claude/
 .windsurf/
