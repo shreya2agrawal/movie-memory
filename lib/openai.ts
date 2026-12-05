@@ -38,9 +38,13 @@ export async function generateMovieFact(movieTitle: string): Promise<string> {
             { role: "user", content: `Movie title: "${movieTitle}"` },
         ],
     });
-    const fact = completion.choices[0]?.message?.content?.trim();
-    if (!fact) {
-        throw new Error("OpenAI returned an empty response");
+    const choice = completion.choices[0];
+    const fact = choice?.message?.content?.trim();
+    // Anything other than "stop" (e.g. "length" = cut off by the token limit) is not a complete fact.
+    if (!fact || choice?.finish_reason !== "stop") {
+        throw new Error(
+            `OpenAI returned an unusable response (finish_reason: ${choice?.finish_reason ?? "none"})`,
+        );
     }
     return fact;
 }
