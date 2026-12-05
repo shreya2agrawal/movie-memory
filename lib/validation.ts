@@ -9,6 +9,18 @@ export function normalizeMovieTitle(input: string): string {
     return input.trim().replace(/\s+/g, " ");
 }
 
+// Control characters (like the null character) never belong in a title,
+// and Postgres rejects the null character straightaway.
+function hasControlCharacters(value: string): boolean {
+    for (const char of value) {
+        const code = char.charCodeAt(0);
+        if (code < 0x20 || code === 0x7f) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Validate after normalizing. Title with only spaces is considered empty.
 // Invalid if it exceeds the max length or empty
 export function validateMovieTitle(input: unknown): MovieTitleResult {
@@ -20,6 +32,10 @@ export function validateMovieTitle(input: unknown): MovieTitleResult {
 
     if (normalizedTitle.length === 0) {
         return { ok: false, message: "Please enter a movie title." };
+    }
+
+    if (hasControlCharacters(normalizedTitle)) {
+        return { ok: false, message: "Movie title contains invalid characters." };
     }
 
     if (normalizedTitle.length > MOVIE_TITLE_MAX_LENGTH) {
