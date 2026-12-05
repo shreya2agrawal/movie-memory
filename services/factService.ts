@@ -39,7 +39,7 @@ export async function tryAcquireGenerationLock(
             id: userId,
             OR: [
                 { generationLockedUntil: null },
-                { generationLockedUntil: { lt: now } },
+                { generationLockedUntil: { lte: now } },
             ],
         },
         data: {
@@ -133,6 +133,19 @@ const defaultDependencies: FactDependencies = {
     now: () => new Date(),
 };
 
+// Turns a consistent snapshot into a result. Used when another request holds or took the lock.
+function resultFromStatus(status: FactStatus, now: Date): FactResult {
+    if (status.fact && isFactFresh(status.fact, now)) {
+        return { status: "fresh", fact: status.fact };
+    }
+    if (status.inProgress) {
+        return { status: "in_progress", fact: status.fact };
+    }
+    return status.fact
+        ? { status: "fallback", fact: status.fact }
+        : { status: "unavailable" };
+}
+
 // Generates a new fact if none exists or the existing one is stale. Returns the fact and its status.
 export async function getOrCreateFact(
     userId: string,
@@ -148,11 +161,8 @@ export async function getOrCreateFact(
 
     const lockToken = await tryAcquireGenerationLock(userId, now());
     if (!lockToken) {
-        const currentFact = await getLatestFact(userId, movieTitle);
-        if (currentFact && isFactFresh(currentFact, now())) {
-            return { status: "fresh", fact: currentFact };
-        }
-        return { status: "in_progress", fact: currentFact };
+        const status = await getFactStatus(userId, movieTitle, now());
+        return resultFromStatus(status, now());
     }
 
     try {
@@ -166,8 +176,13 @@ export async function getOrCreateFact(
             content = await generateFact(movieTitle);
         } catch (error) {
             console.error("Fact generation failed", error);
-            return recheckedFact
-                ? { status: "fallback", fact: recheckedFact }
+            // Re-read: another request may have saved a fact meanwhile.
+            const latestAfterFailure = await getLatestFact(userId, movieTitle);
+            if (latestAfterFailure && isFactFresh(latestAfterFailure, now())) {
+                return { status: "fresh", fact: latestAfterFailure };
+            }
+            return latestAfterFailure
+                ? { status: "fallback", fact: latestAfterFailure }
                 : { status: "unavailable" };
         }
 
@@ -185,15 +200,7 @@ export async function getOrCreateFact(
         // Lock was lost while waiting on OpenAI. Discard fact, report current state.
         // No regeneration here: it would be an extra OpenAI call the lock exists to prevent.
         const status = await getFactStatus(userId, movieTitle, now());
-        if (status.fact && isFactFresh(status.fact, now())) {
-            return { status: "fresh", fact: status.fact };
-        }
-        if (status.inProgress) {
-            return { status: "in_progress", fact: status.fact };
-        }
-        return status.fact
-            ? { status: "fallback", fact: status.fact }
-            : { status: "unavailable" };
+        return resultFromStatus(status, now());
     } finally {
         await releaseGenerationLock(userId, lockToken).catch((error) => {
             console.error("Failed to release generation lock", error);
