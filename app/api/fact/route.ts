@@ -31,12 +31,16 @@ export async function POST(request: Request) {
         );
     }
 
-    const session = await auth();
-    if (!session) {
-        return jsonError(401, "UNAUTHORIZED", "Please sign in to continue.");
-    }
-
     try {
+        const session = await auth();
+        if (!session) {
+            return jsonError(
+                401,
+                "UNAUTHORIZED",
+                "Please sign in to continue.",
+            );
+        }
+
         const movieTitle = await getFavoriteMovie(session.user.id);
         if (!movieTitle) {
             return jsonError(
@@ -76,12 +80,16 @@ export async function POST(request: Request) {
 
 // Read-only: returns the latest fact and whether a generation is running. Never calls OpenAI.
 export async function GET() {
-    const session = await auth();
-    if (!session) {
-        return jsonError(401, "UNAUTHORIZED", "Please sign in to continue.");
-    }
-    
     try {
+        const session = await auth();
+        if (!session) {
+            return jsonError(
+                401,
+                "UNAUTHORIZED",
+                "Please sign in to continue.",
+            );
+        }
+
         const movieTitle = await getFavoriteMovie(session.user.id);
         if (!movieTitle) {
             return jsonError(
@@ -90,8 +98,12 @@ export async function GET() {
                 "Please set your favorite movie first.",
             );
         }
-        
-        const status = await getFactStatus(session.user.id, movieTitle, new Date());
+
+        const status = await getFactStatus(
+            session.user.id,
+            movieTitle,
+            new Date(),
+        );
         return jsonOk(factBody(status.fact, status.inProgress, false));
     } catch (error) {
         console.error("GET /api/fact failed", error);
