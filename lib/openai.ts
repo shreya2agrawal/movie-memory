@@ -27,6 +27,7 @@ export async function generateMovieFact(movieTitle: string): Promise<string> {
         model: OPENAI_MODEL,
         reasoning_effort: "none",
         max_completion_tokens: 120,
+        store: false,
         messages: [
             {
                 role: "system",
