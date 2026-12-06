@@ -52,7 +52,11 @@ describe("fact API authorization", () => {
         const alice = await createUser("alice@example.com", "Inception");
         const bob = await createUser("bob@example.com", "Inception");
         await prisma.fact.create({
-            data: { userId: bob.id, movieTitle: "Inception", content: "Bob's private fact." },
+            data: {
+                userId: bob.id,
+                movieTitle: "Inception",
+                content: "Bob's private fact.",
+            },
         });
 
         signInAs(alice);
@@ -82,5 +86,34 @@ describe("fact API authorization", () => {
         expect(response.status).toBe(200);
         expect(body.data.fact.content).toBe("A stale fact.");
         expect(generateMock).not.toHaveBeenCalled();
+    });
+
+    it("POST never reuses another user's cached fact", async () => {
+        const alice = await createUser("alice@example.com", "Inception");
+        const bob = await createUser("bob@example.com", "Inception");
+        await prisma.fact.create({
+            data: {
+                userId: bob.id,
+                movieTitle: "Inception",
+                content: "Bob's private fact.",
+            },
+        });
+        generateMock.mockResolvedValue("Alice's own fact.");
+
+        signInAs(alice);
+        const response = await POST(postRequest());
+        const body = await response.json();
+
+        expect(response.status).toBe(200);
+        expect(body.data.fact.content).toBe("Alice's own fact.");
+        expect(generateMock).toHaveBeenCalledTimes(1);
+        expect(await prisma.fact.count({ where: { userId: alice.id } })).toBe(
+            1,
+        );
+        const bobsFacts = await prisma.fact.findMany({
+            where: { userId: bob.id },
+            select: { content: true },
+        });
+        expect(bobsFacts).toEqual([{ content: "Bob's private fact." }]);
     });
 });

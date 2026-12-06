@@ -18,6 +18,7 @@ type FactState =
 
 const POLL_INTERVAL_MS = 2_000; // 2 seconds
 const POLL_TIMEOUT_MS = 20_000; // 20 seconds
+const POST_TIMEOUT_MS = 30_000; // 30 seconds
 const GENERIC_ERROR =
     "We couldn't get a fun fact right now. Please try again in a moment.";
 
@@ -47,12 +48,15 @@ type PollResult =
 
 // After a 202: polls the read-only GET until a fact appears, generation stops, or 20s pass.
 async function pollForFact(signal: AbortSignal): Promise<PollResult> {
-    const pollSignal = AbortSignal.any([signal, AbortSignal.timeout(POLL_TIMEOUT_MS)]);
-    try{
-        while(true){
+    const pollSignal = AbortSignal.any([
+        signal,
+        AbortSignal.timeout(POLL_TIMEOUT_MS),
+    ]);
+    try {
+        while (true) {
             await wait(POLL_INTERVAL_MS, pollSignal);
             const response = await fetch("/api/fact", { signal: pollSignal });
-            if(response.status === 401) {
+            if (response.status === 401) {
                 return { kind: "redirect", to: "/" };
             }
             if (response.status === 409) {
@@ -71,7 +75,7 @@ async function pollForFact(signal: AbortSignal): Promise<PollResult> {
             }
         }
     } catch (error) {
-        if(signal.aborted) {
+        if (signal.aborted) {
             throw error; // the component unmounted; the caller ignores this
         }
         return { kind: "failed" }; // the 20-second limit was reached
@@ -99,9 +103,13 @@ export default function MovieFact() {
 
         async function loadFact() {
             try {
+                const requestSignal = AbortSignal.any([
+                    signal,
+                    AbortSignal.timeout(POST_TIMEOUT_MS),
+                ]);
                 const response = await fetch("/api/fact", {
                     method: "POST",
-                    signal,
+                    signal: requestSignal,
                 });
                 if (response.status === 401) {
                     router.replace("/");

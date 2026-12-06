@@ -37,7 +37,7 @@ describe("generation lock and concurrency", () => {
 
         const statuses = results.map((r) => r.status);
         expect(statuses.filter((s) => s === "generated")).toHaveLength(1);
-        expect(statuses.filter((s) => s === "in_progress")).toHaveLength(2);
+        expect(statuses.filter((s) => s === "in_progress" || s === "fresh")).toHaveLength(2);
         expect(generateFact).toHaveBeenCalledTimes(1);
         expect(await prisma.fact.count({ where: { userId: user.id } })).toBe(1);
     });

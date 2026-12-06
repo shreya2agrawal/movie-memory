@@ -42,8 +42,6 @@ next-env.d.ts
 !.env.example
 !.env.test
 
-/app/generated/prisma
-
 /DECISIONS.md
 
 # AI tool skill files installed by prisma init
