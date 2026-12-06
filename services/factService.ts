@@ -133,6 +133,18 @@ const defaultDependencies: FactDependencies = {
     now: () => new Date(),
 };
 
+// True if our token is still the current lock token.
+async function holdsGenerationLock(
+    userId: string,
+    lockToken: string,
+): Promise<boolean> {
+    const owner = await prisma.user.findFirst({
+        where: { id: userId, generationLockToken: lockToken },
+        select: { id: true },
+    });
+    return owner !== null;
+}
+
 // Turns a consistent snapshot into a result. Used when another request holds or took the lock.
 function resultFromStatus(status: FactStatus, now: Date): FactResult {
     if (status.fact && isFactFresh(status.fact, now)) {
@@ -176,6 +188,11 @@ export async function getOrCreateFact(
             content = await generateFact(movieTitle);
         } catch (error) {
             console.error("Fact generation failed", error);
+            // Lost the lock mid-call: another request may still be generating.
+            if (!(await holdsGenerationLock(userId, lockToken))) {
+                const status = await getFactStatus(userId, movieTitle, now());
+                return resultFromStatus(status, now());
+            }
             // Re-read: another request may have saved a fact meanwhile.
             const latestAfterFailure = await getLatestFact(userId, movieTitle);
             if (latestAfterFailure && isFactFresh(latestAfterFailure, now())) {
