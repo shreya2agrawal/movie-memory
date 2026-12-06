@@ -22,6 +22,7 @@ model User {
   // Generation lease: who is generating a fact right now, and until when
   generationLockedUntil DateTime?
   generationLockToken   String?
+  generationFailedAt    DateTime?
 
   accounts  Account[]
   sessions  Session[]

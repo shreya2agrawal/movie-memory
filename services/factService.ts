@@ -5,6 +5,7 @@ import { generateMovieFact } from "@/lib/openai";
 
 export const CACHE_TTL_MS = 60_000;
 export const GENERATION_LOCK_TTL_MS = 30_000;
+export const GENERATION_FAILURE_COOLDOWN_MS = 15_000;
 
 export type StoredFact = {
     content: string;
@@ -62,7 +63,11 @@ export async function saveFactAndReleaseLock(
     return prisma.$transaction(async (tx) => {
         const { count } = await tx.user.updateMany({
             where: { id: userId, generationLockToken: lockToken },
-            data: { generationLockedUntil: null, generationLockToken: null },
+            data: {
+                generationLockedUntil: null,
+                generationLockToken: null,
+                generationFailedAt: null,
+            },
         });
         if (count === 0) {
             return null;
@@ -145,6 +150,29 @@ async function holdsGenerationLock(
     return owner !== null;
 }
 
+// True if the last OpenAI failure for this user was less than the cooldown ago.
+async function inFailureCooldown(userId: string, now: Date): Promise<boolean> {
+    const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { generationFailedAt: true },
+    });
+    return (
+        user?.generationFailedAt != null &&
+        now.getTime() - user.generationFailedAt.getTime() <
+            GENERATION_FAILURE_COOLDOWN_MS
+    );
+}
+
+async function recordGenerationFailure(
+    userId: string,
+    now: Date,
+): Promise<void> {
+    await prisma.user.updateMany({
+        where: { id: userId },
+        data: { generationFailedAt: now },
+    });
+}
+
 // Turns a consistent snapshot into a result. Used when another request holds or took the lock.
 function resultFromStatus(status: FactStatus, now: Date): FactResult {
     if (status.fact && isFactFresh(status.fact, now)) {
@@ -183,6 +211,13 @@ export async function getOrCreateFact(
             return { status: "fresh", fact: recheckedFact };
         }
 
+        // Recently failed: don't call OpenAI again yet.
+        if (await inFailureCooldown(userId, now())) {
+            return recheckedFact
+                ? { status: "fallback", fact: recheckedFact }
+                : { status: "unavailable" };
+        }
+
         let content: string;
         try {
             content = await generateFact(movieTitle);
@@ -193,6 +228,7 @@ export async function getOrCreateFact(
                 const status = await getFactStatus(userId, movieTitle, now());
                 return resultFromStatus(status, now());
             }
+            await recordGenerationFailure(userId, now());
             // Re-read: another request may have saved a fact meanwhile.
             const latestAfterFailure = await getLatestFact(userId, movieTitle);
             if (latestAfterFailure && isFactFresh(latestAfterFailure, now())) {

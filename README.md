@@ -149,7 +149,7 @@ Browser
 
 ```
 User      id, name, email, image, favoriteMovie VARCHAR(100)?,
-          generationLockedUntil?, generationLockToken?
+          generationLockedUntil?, generationLockToken?, generationFailedAt?
 Account   Auth.js OAuth account (provider + providerAccountId)
 Session   Auth.js database session (sessionToken, expires)
 Fact      id, userId → User, movieTitle VARCHAR(100), content, createdAt
@@ -213,6 +213,7 @@ Alternatives I rejected:
 - The OpenAI client uses a **10-second timeout** and **no automatic retries**, so failures are fast and visible, and under normal conditions a call finishes well before the 30-second lease expires.
 - Empty responses, and responses cut off by the token limit (`finish_reason` other than `"stop"`), are rejected as failures and never saved.
 - On failure: return the most recent fact with a fallback note if one exists, otherwise a 503 with a friendly message and a retry button.
+- After an OpenAI failure, new calls are skipped for 15 seconds (the user gets the fallback fact or the friendly error instead), so repeated retries during an outage don't hit the API each time.
 - Error details are logged on the server only. The browser gets a stable error code and a generic message.
 
 ### 4. Tests
@@ -234,7 +235,7 @@ See "Testing and verification" below.
 
 ## Testing and verification
 
-### Automated tests (21, Vitest)
+### Automated tests (23, Vitest)
 
 All run against a real Postgres test database, with OpenAI replaced by a mock and a controllable clock.
 
@@ -242,7 +243,7 @@ All run against a real Postgres test database, with OpenAI replaced by a mock an
 |---|---|
 | `factService.cache.test.ts` | No fact → generates; 59s old → cache hit, no OpenAI call; exactly 60s → regenerates |
 | `factService.concurrency.test.ts` | 3 simultaneous requests → exactly one OpenAI call and one saved fact; an expired lock owner can't save or release the new owner's lock; the lock is takeable exactly at expiry, not a millisecond before |
-| `factService.failure.test.ts` | OpenAI fails with an older fact → fallback; with no fact → unavailable; the lock is released after a failure; a request that lost its lock mid-call reports `in_progress` |
+| `factService.failure.test.ts` | OpenAI fails with an older fact → fallback; with no fact → unavailable; the lock is released after a failure; a request that lost its lock mid-call reports `in_progress`; during the 15-second cooldown after a failure, OpenAI isn't called again; after it, generation resumes |
 | `factRoute.auth.test.ts` | Signed-out requests → 401; user A never gets user B's facts through `GET` or `POST` (same movie title, with a fresh cached fact for B); `GET` never calls OpenAI |
 | `pages.auth.test.ts` | Redirect rules for `/`, `/onboarding`, and `/dashboard`: signed out → `/`, first-time user → onboarding, returning user → dashboard |
 | `smoke.test.ts` | Tests are connected to the test database |
@@ -282,13 +283,11 @@ The Google sign-in itself (OAuth redirect, account creation, returning users, lo
 
 - **Live OpenAI calls are unverified** (see above).
 - **During a database outage, authenticated routes return 401 instead of 503.** Auth.js returns no session when it can't reach the database, so the app fails closed: access is denied, never accidentally granted.
-- **Repeated retries during an outage may each start a new OpenAI call.** The cache and lock prevent bursts, but nothing slows down a user pressing "Try again" repeatedly.
 - **AI-generated facts may be inaccurate,** which the UI states. Each request asks about a random aspect of the film to reduce repeated facts, but repeats can still happen, because the model doesn't know which facts it already gave.
 - **`npm audit` reports a ReDoS advisory in `effect`,** reached through the Prisma CLI's config package. The generated client doesn't reference it, so it appears limited to development tooling, though I haven't conclusively ruled out runtime impact. The suggested fix downgrades Prisma to 6.x, so I've accepted it for now.
 
 ## With 2 more hours
 
-- **Failure cooldown:** after an OpenAI failure, skip new calls for a short time. The cache already limits successful generations to one per minute, so this closes the remaining gap and acts as rate limiting.
 - **Avoid repeated facts:** send the last few saved facts with the prompt and ask for something different.
 - **Accurate status during a database outage:** distinguish "no session" from "couldn't check the session" and return 503 for the latter, while still failing closed.
 - **CI:** a GitHub Actions workflow running lint, type checks, and tests against a Postgres service container.

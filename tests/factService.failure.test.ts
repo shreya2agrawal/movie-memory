@@ -8,7 +8,11 @@ import {
     vi,
 } from "vitest";
 import { prisma } from "@/lib/prisma";
-import { CACHE_TTL_MS, getOrCreateFact } from "@/services/factService";
+import {
+    CACHE_TTL_MS,
+    GENERATION_FAILURE_COOLDOWN_MS,
+    getOrCreateFact,
+} from "@/services/factService";
 import { createUser, fakeDependencies, resetDatabase } from "./helpers";
 
 describe("OpenAI failure handling", () => {
@@ -104,5 +108,54 @@ describe("OpenAI failure handling", () => {
             where: { id: user.id },
         });
         expect(after.generationLockToken).toBe("another-request");
+    });
+
+    it("skips OpenAI during the cooldown after a failure", async () => {
+        const user = await createUser();
+        const start = new Date();
+        const { generateFact } = fakeDependencies(start);
+        generateFact.mockRejectedValueOnce(new Error("OpenAI is down"));
+
+        const first = await getOrCreateFact(user.id, "Inception", {
+            generateFact,
+            now: () => start,
+        });
+        const soon = new Date(
+            start.getTime() + GENERATION_FAILURE_COOLDOWN_MS - 1_000,
+        );
+        const second = await getOrCreateFact(user.id, "Inception", {
+            generateFact,
+            now: () => soon,
+        });
+
+        expect(first.status).toBe("unavailable");
+        expect(second.status).toBe("unavailable");
+        expect(generateFact).toHaveBeenCalledTimes(1);
+    });
+
+    it("tries OpenAI again once the cooldown has passed", async () => {
+        const user = await createUser();
+        const start = new Date();
+        const { generateFact } = fakeDependencies(start);
+        generateFact.mockRejectedValueOnce(new Error("OpenAI is down"));
+
+        await getOrCreateFact(user.id, "Inception", {
+            generateFact,
+            now: () => start,
+        });
+        const later = new Date(
+            start.getTime() + GENERATION_FAILURE_COOLDOWN_MS + 1_000,
+        );
+        const result = await getOrCreateFact(user.id, "Inception", {
+            generateFact,
+            now: () => later,
+        });
+
+        expect(result.status).toBe("generated");
+        expect(generateFact).toHaveBeenCalledTimes(2);
+        const after = await prisma.user.findUniqueOrThrow({
+            where: { id: user.id },
+        });
+        expect(after.generationFailedAt).toBeNull();
     });
 });
