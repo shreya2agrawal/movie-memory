@@ -1,7 +1,7 @@
-import {redirect} from "next/navigation";
-import {auth} from "@/auth";
+import { redirect } from "next/navigation";
+import { auth, signOut } from "@/auth";
 import MovieForm from "@/components/MovieForm";
-import {getFavoriteMovie} from "@/services/userService";
+import { getFavoriteMovie } from "@/services/userService";
 
 export default async function OnboardingPage() {
     const session = await auth();
@@ -27,6 +27,21 @@ export default async function OnboardingPage() {
                     We&apos;ll use it to find fun facts about it for you.
                 </p>
                 <MovieForm />
+                <form
+                    className="mt-6 text-center text-sm text-zinc-500"
+                    action={async () => {
+                        "use server";
+                        await signOut({ redirectTo: "/" });
+                    }}
+                >
+                    Signed in as {session.user.email}.{" "}
+                    <button
+                        type="submit"
+                        className="underline underline-offset-4 hover:text-zinc-900"
+                    >
+                        Not you? Sign out
+                    </button>
+                </form>
             </div>
         </main>
     );

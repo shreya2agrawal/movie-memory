@@ -143,7 +143,7 @@ Browser
 1. `/` shows "Sign in with Google" to signed-out users.
 2. After Google sign-in, Auth.js creates or reuses the `User`, `Account`, and `Session` rows and redirects back to `/`.
 3. `/` sends users with no favorite movie to `/onboarding`, and everyone else to `/dashboard`.
-4. `/onboarding` and `/dashboard` redirect signed-out users to `/`, and each redirects to the other when the user is in the wrong state.
+4. `/onboarding` and `/dashboard` redirect signed-out users to `/`, and each redirects to the other when the user is in the wrong state. Onboarding also shows a sign-out link, in case the wrong Google account was used.
 
 ### Data model
 
@@ -274,9 +274,11 @@ The Google sign-in itself (OAuth redirect, account creation, returning users, lo
 ## Key tradeoffs
 
 - **Per-user lock rather than per user + movie.** Simpler, and equivalent here, since a user has one movie that can't be changed after onboarding.
-- **Lease timing uses the app server's clock,** not the database's `now()`. Fine for one instance; across several servers, small clock differences could shift lock expiry slightly.
+- **Timestamps use the app server's clock, except `Fact.createdAt`, which Postgres sets.** Lock and cooldown times are written and checked with the same clock, so on one server a clock difference cancels out; but drift between the app and Postgres shifts the 60-second freshness window slightly, and with several servers, their clocks could disagree on lock expiry. In production I'd make Postgres the single time source, with timezone-aware columns.
 - **A lease can't guarantee exactly one OpenAI call in every failure case.** If a call outlives the lease, a second request may call OpenAI too. The ownership token still ensures a request whose lease was taken over can't save its result.
+- **A 15-second cooldown after OpenAI failures.** It stops repeated retries from hitting the API during an outage, at the cost of a short delay: once OpenAI recovers, a user who just saw a failure may wait up to 15 seconds before a new fact is generated.
 - **No polling when a previous fact exists.** The user sees the previous fact with a note that a new one is coming; reloading shows it. This keeps the client simple, and polling is only used when there's nothing to show.
+- **No `GET /api/me`.** Pages are Server Components that read the session and the favorite movie directly on the server, so the browser never needs to ask who the user is. I only built endpoints something actually calls.
 - **Auth.js v5 is a beta.** I chose it over the stable v4 because v4 is in maintenance mode and its Prisma adapter is no longer maintained, while v5 is the documented integration path for the App Router and Prisma 7. Versions are pinned exactly.
 
 ## Known limitations
