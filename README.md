@@ -301,7 +301,7 @@ The Google sign-in itself (OAuth redirect, account creation, returning users, lo
 ## AI usage
 
 - I used **Claude (Anthropic)** as my main pair programmer: talking through design options and tradeoffs, building the app one step at a time and debugging from real error output.
-- I used **ChatGPT** as an independent reviewer: I sent it architecture decisions and the actual code for review, then brought its findings back to discuss. This cross-checking caught real issues, including the inconsistent lock-expiry boundary, an imprecise content-type check, a status-reporting gap after a failed lock acquisition, and accepting truncated LLM responses.
+- I used **ChatGPT** as a second reviewer: I sent it design decisions and code, then checked each finding myself before acting on it. This caught real issues, including the inconsistent lock-expiry boundary, an imprecise content-type check, a status-reporting gap after a failed lock acquisition, and accepting truncated LLM responses. I verified each fix with tests or by reproducing the problem.
 - Some issues only showed up at runtime, not in review or type checks: the session callback exposing the session token, the `UntrustedHost` error in the production build, and Gemini rejecting `store`. I found these by testing the running app and reading the actual responses and logs.
 - I typed and reviewed all code myself, renamed and restructured parts to match how I think about them, and made the final call on each decision. I can explain every part of this submission.
 - AI also suggested the landing page copy, which I edited.
